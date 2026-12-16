@@ -1,0 +1,91 @@
+// Step 29 - Starter Jenkins pipeline for the environment roots.
+// Agent prerequisites: Terraform >= 1.11, AWS CLI, and an AWS identity.
+// Configure the GitHub webhook and Jenkins SCM job separately.
+// The agent identity must access the S3 backend and target AWS account.
+// APPLY defaults to false: first run is plan-only.
+
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+  }
+
+  parameters {
+    choice(name: 'ENVIRONMENT', choices: ['dev', 'qa', 'prod'], description: 'Environment root to deploy')
+    booleanParam(name: 'APPLY', defaultValue: false, description: 'Apply the reviewed plan after approval')
+  }
+
+  environment {
+    TF_IN_AUTOMATION = 'true'
+    TF_INPUT         = 'false'
+  }
+
+  stages {
+    stage('Checkout') {
+      steps {
+        checkout scm
+      }
+    }
+
+    stage('Terraform Init') {
+      steps {
+        dir("environments/${params.ENVIRONMENT}") {
+          sh 'terraform version'
+          sh 'terraform init -input=false -backend-config=backend.hcl'
+        }
+      }
+    }
+
+    stage('Terraform Format') {
+      steps {
+        // Format checks cover every module and environment directory.
+        sh 'terraform fmt -check -recursive'
+      }
+    }
+
+    stage('Terraform Validate') {
+      steps {
+        dir("environments/${params.ENVIRONMENT}") {
+          sh 'terraform validate'
+        }
+      }
+    }
+
+    stage('Plan') {
+      steps {
+        dir("environments/${params.ENVIRONMENT}") {
+          sh 'terraform plan -input=false -out=tfplan'
+        }
+      }
+    }
+
+    stage('Approval') {
+      when {
+        expression { return params.APPLY }
+      }
+      steps {
+        input message: "Approve Terraform apply to ${params.ENVIRONMENT}?", ok: 'Approve'
+      }
+    }
+
+    stage('Apply') {
+      when {
+        expression { return params.APPLY }
+      }
+      steps {
+        dir("environments/${params.ENVIRONMENT}") {
+          sh 'terraform apply -input=false tfplan'
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      sh 'find environments -name tfplan -type f -delete || true'
+      cleanWs()
+    }
+  }
+}
