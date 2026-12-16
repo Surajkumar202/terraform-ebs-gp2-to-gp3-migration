@@ -1,6 +1,6 @@
-# Step 06 - Create an EC2 instance plus a separately managed EBS data volume.
-# The data volume starts as GP2. Change data_volume_type to gp3 to practice
-# an in-place EBS volume modification without changing the volume size.
+# Step 06 - Create EC2 and a separately managed EBS data volume.
+# The data volume starts as GP2. Change data_volume_type to gp3 to test
+# an in-place EBS modification without changing the volume size.
 #
 # Security: no inbound security-group rules are configured. Session Manager
 # is the intended access path; the instance role grants SSM core permissions.
@@ -13,12 +13,10 @@ data "aws_ami" "amazon_linux" {
     name   = "name"
     values = ["al2023-ami-2023.*-x86_64"]
   }
-
   filter {
     name   = "architecture"
     values = ["x86_64"]
   }
-
   filter {
     name   = "virtualization-type"
     values = ["hvm"]
@@ -27,16 +25,16 @@ data "aws_ami" "amazon_linux" {
 
 resource "aws_security_group" "instance" {
   name        = "${var.name_prefix}-instance-sg"
-  description = "No inbound rules; outbound access for SSM management."
+  description = "No inbound rules; HTTPS egress for SSM management."
   vpc_id      = var.vpc_id
 
-  # No ingress block: SSH and all other inbound traffic are denied.
+  # Intentionally no ingress rules. HTTPS is required for outbound SSM traffic.
 
   egress {
-    description = "Allow outbound HTTPS and OS update traffic."
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
+    description = "Allow outbound HTTPS for Systems Manager and package repositories."
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -47,18 +45,14 @@ resource "aws_security_group" "instance" {
 
 resource "aws_iam_role" "ssm" {
   name = "${var.name_prefix}-ec2-ssm-role"
-
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect = "Allow"
-      Principal = {
-        Service = "ec2.amazonaws.com"
-      }
+      Principal = { Service = "ec2.amazonaws.com" }
       Action = "sts:AssumeRole"
     }]
   })
-
   tags = var.tags
 }
 
@@ -70,7 +64,6 @@ resource "aws_iam_role_policy_attachment" "ssm_core" {
 resource "aws_iam_instance_profile" "ssm" {
   name = "${var.name_prefix}-ec2-ssm-profile"
   role = aws_iam_role.ssm.name
-
   tags = var.tags
 }
 
@@ -82,7 +75,7 @@ resource "aws_instance" "this" {
   associate_public_ip_address = true
   iam_instance_profile        = aws_iam_instance_profile.ssm.name
 
-  # Keep the root disk GP3; only the separately attached data volume is migrated.
+  # Keep the root disk GP3; only the separate data volume is migrated.
   root_block_device {
     volume_type           = "gp3"
     volume_size           = 8
