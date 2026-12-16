@@ -1,6 +1,5 @@
-# Step 01 - Keep local Terraform data and secrets out of Git.
+# Step 01 - Ignore local Terraform data and secrets, but commit .terraform.lock.hcl.
 .terraform/
-.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 *.tfplan
