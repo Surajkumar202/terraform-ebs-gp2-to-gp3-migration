@@ -38,10 +38,16 @@ pipeline {
       }
     }
 
-    stage('Format and Validate') {
+    stage('Terraform Format') {
+      steps {
+        // Format checks cover every module and environment directory.
+        sh 'terraform fmt -check -recursive'
+      }
+    }
+
+    stage('Terraform Validate') {
       steps {
         dir("environments/${params.ENVIRONMENT}") {
-          sh 'terraform fmt -check -recursive'
           sh 'terraform validate'
         }
       }
